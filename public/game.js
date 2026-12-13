@@ -1,6 +1,6 @@
 // 前端：輸入、本地物理預測、渲染、網路同步
 const cvs = document.getElementById('game');
-const ctx = cvs.getContext('2d');
+let ctx = cvs.getContext('2d');
 const W = cvs.width, H = cvs.height;
 
 let ws = null, myId = null, me = null, self = {};
@@ -14,37 +14,181 @@ const keys = {};
 let chatting = false, tick = 0, lastAtk = 0, lastPick = 0;
 const cam = { x: 0, y: 0 };
 
-// ================= 登入 =================
+// ================= 帳號、角色選擇 =================
+const $ = id => document.getElementById(id);
 const COLORS = ['#4a90e2', '#e2574a', '#3fbf6a', '#b05ae0', '#f0a030', '#2bc4c4'];
-let pickedColor = COLORS[0];
-const colorsEl = document.getElementById('colors');
+const SCREENS = ['authScreen', 'charScreen', 'createScreen', 'loading'];
+let token = localStorage.getItem('mw_token');
+let pickedColor = COLORS[0], regMode = false, charList = [], maxChars = 3, selectedChar = null;
+let currentChar = null, leaving = false, fatal = false, retryTimer = null;
+
+function showScreen(id) { for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id); }
+function setMsg(id, text, ok) { $(id).textContent = text || ''; $(id).classList.toggle('ok', !!ok); }
+
+async function api(path, method = 'GET', body) {
+  try {
+    const r = await fetch(path, {
+      method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, data, error: data.error || (r.ok ? '' : `錯誤 (${r.status})`) };
+  } catch {
+    return { ok: false, status: 0, data: {}, error: '無法連線到伺服器，請稍後再試' };
+  }
+}
+
+// ----- 登入 / 註冊 -----
+function setRegMode(on) {
+  regMode = on;
+  $('tabLogin').classList.toggle('on', !on); $('tabReg').classList.toggle('on', on);
+  $('password2').classList.toggle('hidden', !on); $('regHint').classList.toggle('hidden', !on);
+  $('authBtn').textContent = on ? '註冊並登入' : '登入';
+  $('password').autocomplete = on ? 'new-password' : 'current-password';
+  setMsg('authMsg', '');
+}
+$('tabLogin').onclick = () => setRegMode(false);
+$('tabReg').onclick = () => setRegMode(true);
+$('authForm').onsubmit = async e => {
+  e.preventDefault();
+  const username = $('username').value.trim(), password = $('password').value;
+  if (!username || !password) return setMsg('authMsg', '請輸入帳號和密碼');
+  if (regMode && password !== $('password2').value) return setMsg('authMsg', '兩次輸入的密碼不一樣');
+  $('authBtn').disabled = true; setMsg('authMsg', '處理中…', true);
+  const r = await api(regMode ? '/api/register' : '/api/login', 'POST', { username, password });
+  $('authBtn').disabled = false;
+  if (!r.ok) return setMsg('authMsg', r.error);
+  token = r.data.token; localStorage.setItem('mw_token', token);
+  $('password').value = $('password2').value = '';
+  setMsg('authMsg', '');
+  showCharSelect(r.data.username);
+};
+async function logout() {
+  leaveGame(true);
+  if (token) api('/api/logout', 'POST');
+  token = null; localStorage.removeItem('mw_token');
+  setRegMode(false); showScreen('authScreen');
+}
+$('logoutBtn').onclick = logout;
+$('logoutBtn2').onclick = logout;
+
+// ----- 角色選擇 -----
+async function showCharSelect(username, msg) {
+  showScreen('charScreen');
+  setMsg('charMsg', msg || '讀取角色中…', !msg);
+  if (username) $('accName').textContent = username;
+  else api('/api/me').then(r => { if (r.ok) $('accName').textContent = r.data.username; });
+  const r = await api('/api/characters');
+  if (r.status === 401) { token = null; localStorage.removeItem('mw_token'); showScreen('authScreen'); return setMsg('authMsg', r.error); }
+  if (!r.ok) return setMsg('charMsg', r.error);
+  charList = r.data.characters; maxChars = r.data.max;
+  if (!charList.some(c => c.id === (selectedChar && selectedChar.id))) selectedChar = charList[0] || null;
+  else selectedChar = charList.find(c => c.id === selectedChar.id);
+  if (!msg) setMsg('charMsg', '');
+  renderSlots();
+}
+function renderSlots() {
+  const box = $('slots'); box.innerHTML = '';
+  for (let i = 0; i < maxChars; i++) {
+    const c = charList[i];
+    const el = document.createElement('div');
+    if (c) {
+      el.className = 'slot' + (selectedChar && selectedChar.id === c.id ? ' sel' : '');
+      const pv = document.createElement('canvas'); pv.width = 110; pv.height = 100;
+      drawPreview(pv, c.color, c.name);
+      el.appendChild(pv);
+      el.insertAdjacentHTML('beforeend', `<div class="lv">Lv. ${c.level}</div><div class="ms">💰 ${c.meso.toLocaleString()} 金幣</div>`);
+      el.onclick = () => { selectedChar = c; renderSlots(); };
+      el.ondblclick = () => enterGame(c);
+    } else {
+      el.className = 'slot empty';
+      el.innerHTML = '<div class="plus">＋</div><div>建立角色</div>';
+      el.onclick = openCreate;
+    }
+    box.appendChild(el);
+  }
+  $('playBtn').disabled = !selectedChar;
+  $('delBtn').disabled = !selectedChar;
+}
+function drawPreview(cv, color, name) {
+  const main = ctx; ctx = cv.getContext('2d');
+  try { drawChar(cv.width / 2, 72, 1, color, 'stand', 0, -1, name); } finally { ctx = main; }
+}
+$('playBtn').onclick = () => selectedChar && enterGame(selectedChar);
+$('delBtn').onclick = async () => {
+  if (!selectedChar) return;
+  const pw = prompt(`確定要刪除「${selectedChar.name}」(Lv.${selectedChar.level}) 嗎？\n刪除後無法復原！\n\n請輸入帳號密碼確認：`);
+  if (!pw) return;
+  const r = await api(`/api/characters/${selectedChar.id}/delete`, 'POST', { password: pw });
+  if (!r.ok) return setMsg('charMsg', r.error);
+  selectedChar = null;
+  showCharSelect(null, '角色已刪除');
+};
+
+// ----- 建立角色 -----
+const colorsEl = $('colors');
 COLORS.forEach((c, i) => {
   const s = document.createElement('span');
   s.style.background = c; if (i === 0) s.className = 'sel';
   s.onclick = () => { pickedColor = c; [...colorsEl.children].forEach(e => e.className = ''); s.className = 'sel'; };
   colorsEl.appendChild(s);
 });
-document.getElementById('startBtn').onclick = start;
-document.getElementById('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
+function openCreate() { $('newName').value = ''; setMsg('createMsg', ''); showScreen('createScreen'); $('newName').focus(); }
+$('cancelCreateBtn').onclick = () => showScreen('charScreen');
+$('newName').addEventListener('keydown', e => { if (e.key === 'Enter') $('createBtn').click(); });
+$('createBtn').onclick = async () => {
+  const name = $('newName').value.trim();
+  if (!name) return setMsg('createMsg', '請輸入角色名稱');
+  $('createBtn').disabled = true;
+  const r = await api('/api/characters', 'POST', { name, color: pickedColor });
+  $('createBtn').disabled = false;
+  if (!r.ok) return setMsg('createMsg', r.error);
+  selectedChar = r.data.character;
+  showCharSelect(null, `角色「${name}」建立成功！`);
+};
 
-function start() {
-  const name = document.getElementById('nameInput').value.trim() || '冒險者' + Math.floor(Math.random() * 1000);
-  document.getElementById('login').style.display = 'none';
-  addLog('連線中…（雲端伺服器剛喚醒時可能要等 30～60 秒）', 'sys');
-  connect(name);
+// ----- 進入 / 離開遊戲 -----
+function enterGame(c) {
+  currentChar = c; leaving = false; fatal = false;
+  $('loadingText').textContent = `${c.name} 進入遊戲中…`;
+  showScreen('loading');
+  connect();
 }
-let retryTimer = null;
-function connect(name) {
+function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}`);
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, color: pickedColor }));
-  ws.onmessage = e => handle(JSON.parse(e.data));
-  ws.onclose = () => {
-    if (retryTimer) return;
+  const sock = new WebSocket(`${proto}://${location.host}`);
+  ws = sock;
+  sock.onopen = () => sock.send(JSON.stringify({ t: 'join', token, charId: currentChar.id }));
+  sock.onmessage = e => { if (ws === sock) handle(JSON.parse(e.data)); };
+  sock.onclose = () => {
+    if (ws !== sock || leaving || fatal || retryTimer) return;
     addLog('⚠ 與伺服器斷線，3 秒後自動重新連線…', 'sys');
-    retryTimer = setTimeout(() => { retryTimer = null; connect(name); }, 3000);
+    retryTimer = setTimeout(() => { retryTimer = null; if (!leaving && !fatal) connect(); }, 3000);
   };
 }
+function resetWorld() {
+  me = null; myId = null; self = {};
+  others.clear(); mobs.clear(); drops = []; floaters.length = 0; effects.length = 0; bubbles.clear();
+  for (const k in keys) keys[k] = false;
+  closeChat(); $('chatlog').innerHTML = '';
+  $('menuBtn').classList.add('hidden'); $('gameMenu').classList.add('hidden');
+}
+function leaveGame(silent) {
+  leaving = true;
+  clearTimeout(retryTimer); retryTimer = null;
+  if (ws) { ws.close(); ws = null; }
+  resetWorld();
+  if (!silent) showCharSelect();
+}
+function toggleMenu(show) { $('gameMenu').classList.toggle('hidden', !show); if (show) for (const k in keys) keys[k] = false; }
+$('menuBtn').onclick = () => toggleMenu(true);
+$('resumeBtn').onclick = () => toggleMenu(false);
+$('toCharBtn').onclick = () => leaveGame();
+
+// ----- 開啟網頁時：有保存的登入就直接進角色選擇 -----
+setRegMode(false);
+if (token) showCharSelect(); else showScreen('authScreen');
+
 function net(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
 
 // ================= 網路訊息 =================
@@ -52,7 +196,8 @@ function handle(m) {
   switch (m.t) {
     case 'welcome':
       myId = m.id; self = m.self;
-      me = { x: MAP.spawn.x, y: MAP.spawn.y, vx: 0, vy: 0, dir: 1, onGround: false, climbing: false, ropeIdx: -1, platIdx: -1, dropThrough: -1, ropeLock: 0, stun: 0, phase: 0, anim: 'stand' };
+      showScreen(null); $('menuBtn').classList.remove('hidden');
+      me = { x: m.x, y: m.y, vx: 0, vy: 0, dir: 1, onGround: false, climbing: false, ropeIdx: -1, platIdx: -1, dropThrough: -1, ropeLock: 0, stun: 0, phase: 0, anim: 'stand' };
       addLog('歡迎來到楓葉冒險！按 Enter 可以聊天', 'sys');
       break;
     case 's': applyState(m); break;
@@ -68,6 +213,14 @@ function handle(m) {
     case 'correct': if (me) { me.x = m.x; me.y = m.y; me.vx = me.vy = 0; } break;
     case 'chat': addLog(`${m.name}：${m.text}`); bubbles.set(m.id, { text: m.text, until: performance.now() + 4000 }); break;
     case 'sys': addLog(m.text, 'sys'); break;
+    case 'error':
+      fatal = true; resetWorld();
+      if (m.code === 'auth') { token = null; localStorage.removeItem('mw_token'); showScreen('authScreen'); setMsg('authMsg', m.text); }
+      else showCharSelect(null, m.text);
+      break;
+    case 'kicked':
+      fatal = true; resetWorld(); showCharSelect(null, m.text);
+      break;
   }
 }
 
@@ -94,6 +247,7 @@ const chatInput = document.getElementById('chatinput');
 const BLOCK = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'AltLeft', 'AltRight', 'ControlLeft', 'ControlRight'];
 window.addEventListener('keydown', e => {
   if (!me) return;
+  if (!$('gameMenu').classList.contains('hidden')) { if (e.key === 'Escape') toggleMenu(false); return; }
   if (chatting) {
     if (e.key === 'Enter') {
       const t = chatInput.value.trim();
@@ -102,6 +256,7 @@ window.addEventListener('keydown', e => {
     } else if (e.key === 'Escape') closeChat();
     return;
   }
+  if (e.key === 'Escape') { toggleMenu(true); return; }
   if (e.key === 'Enter') { chatting = true; chatInput.style.display = 'block'; chatInput.focus(); for (const k in keys) keys[k] = false; e.preventDefault(); return; }
   if (BLOCK.includes(e.code)) e.preventDefault();
   keys[e.code] = true;

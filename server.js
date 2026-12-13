@@ -5,12 +5,19 @@ const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
 const { MAP, MOB_TYPES, expToNext } = require('./public/shared.js');
+const createDb = require('./db.js');
+const createAuth = require('./auth.js');
+
+const db = createDb();
+const auth = createAuth(db, { isCharacterOnline: id => [...players.values()].some(p => p.charId === id) });
+const AUTOSAVE_MS = 30000;
 
 const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
+  if (await auth.handle(req, res)) return;
   let url = decodeURIComponent(req.url.split('?')[0]);
   if (url === '/') url = '/index.html';
   const file = path.normalize(path.join(PUB, url));
@@ -47,22 +54,75 @@ function broadcast(msg) { const s = JSON.stringify(msg); for (const p of players
 function selfStats(p) { return { hp: p.hp, maxHp: p.maxHp, level: p.level, exp: p.exp, next: expToNext(p.level), meso: p.meso }; }
 function pushSelf(p) { send(p, { t: 'self', ...selfStats(p) }); }
 
+// ================= 角色存檔 =================
+function toRecord(p) {
+  return { level: p.level, exp: p.exp, hp: Math.max(1, p.hp), max_hp: p.maxHp, meso: p.meso, map: p.map, x: p.x, y: p.y, data: p.data };
+}
+// 同一角色的存檔依序執行，避免舊資料覆蓋新資料
+function savePlayer(p) {
+  p.dirty = false;
+  const rec = toRecord(p);
+  p.saving = (p.saving || Promise.resolve()).then(() => db.saveCharacter(p.charId, rec)).catch(e => {
+    p.dirty = true;
+    console.error(`[存檔失敗] ${p.name}`, e.message);
+  });
+  return p.saving;
+}
+setInterval(() => { for (const p of players.values()) if (p.dirty) savePlayer(p); }, AUTOSAVE_MS);
+
+function validPos(x, y) { return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= MAP.width && y >= 0 && y <= MAP.height; }
+
+async function joinGame(ws, m) {
+  const acc = await auth.accountFromToken(m.token);
+  if (!acc) return { error: 'auth', text: '登入已過期，請重新登入' };
+  const c = await db.getCharacter(+m.charId);
+  if (!c || c.account_id !== acc.id) return { error: 'char', text: '找不到這個角色' };
+
+  // 同一帳號重複登入：先把舊連線的進度存好，再踢掉
+  for (const old of [...players.values()]) {
+    if (old.accountId !== acc.id) continue;
+    old.kicked = true;
+    players.delete(old.id);
+    await savePlayer(old);
+    if (old.ws.readyState === 1) {
+      old.ws.send(JSON.stringify({ t: 'kicked', text: '你的帳號已在其他地方登入' }));
+      old.ws.close();
+    }
+    broadcast({ t: 'sys', text: `${old.name} 離開了遊戲` });
+  }
+  if (ws.readyState !== 1) return null;
+
+  const saved = await db.getCharacter(c.id); // 重新讀取，確保拿到剛存好的最新資料
+  if (!saved) return { error: 'char', text: '找不到這個角色' };
+  const pos = validPos(saved.x, saved.y) ? { x: saved.x, y: saved.y } : { ...MAP.spawn };
+  return {
+    player: {
+      id: nextId++, ws, accountId: acc.id, charId: saved.id,
+      name: saved.name, color: saved.color,
+      x: pos.x, y: pos.y, dir: 1, anim: 'stand', map: saved.map,
+      hp: Math.max(1, saved.hp), maxHp: saved.max_hp, level: saved.level, exp: saved.exp, meso: saved.meso,
+      data: saved.data || {},
+      invulnUntil: 0, lastAtk: 0, lastChat: 0, lastHurt: 0, dirty: false,
+    },
+  };
+}
+
 wss.on('connection', ws => {
-  let me = null;
-  ws.on('message', raw => {
+  let me = null, joining = false;
+  ws.on('message', async raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!me) {
-      if (m.t !== 'join') return;
-      me = {
-        id: nextId++, ws,
-        name: String(m.name || '').trim().slice(0, 12) || '冒險者',
-        color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#4a90e2',
-        x: MAP.spawn.x, y: MAP.spawn.y, dir: 1, anim: 'stand',
-        hp: 100, maxHp: 100, level: 1, exp: 0, meso: 0,
-        invulnUntil: 0, lastAtk: 0, lastChat: 0, lastHurt: 0,
-      };
+      if (m.t !== 'join' || joining) return;
+      joining = true;
+      let r;
+      try { r = await joinGame(ws, m); }
+      catch (e) { console.error('[進入遊戲失敗]', e); r = { error: 'server', text: '伺服器錯誤，請稍後再試' }; }
+      joining = false;
+      if (!r) return;
+      if (r.error) { ws.send(JSON.stringify({ t: 'error', code: r.error, text: r.text })); ws.close(); return; }
+      me = r.player;
       players.set(me.id, me);
-      send(me, { t: 'welcome', id: me.id, self: selfStats(me) });
+      send(me, { t: 'welcome', id: me.id, x: me.x, y: me.y, self: selfStats(me) });
       broadcast({ t: 'sys', text: `${me.name} 進入了遊戲` });
       return;
     }
@@ -75,6 +135,7 @@ wss.on('connection', ws => {
         me.x = clamp(x, 0, MAP.width); me.y = clamp(y, 0, MAP.height);
         me.dir = m.dir < 0 ? -1 : 1;
         me.anim = ['stand', 'walk', 'jump', 'climb'].includes(m.anim) ? m.anim : 'stand';
+        me.dirty = true;
         break;
       }
       case 'atk': doAttack(me); break;
@@ -90,8 +151,9 @@ wss.on('connection', ws => {
     }
   });
   ws.on('close', () => {
-    if (!me) return;
+    if (!me || me.kicked) return;
     players.delete(me.id);
+    savePlayer(me);
     broadcast({ t: 'sys', text: `${me.name} 離開了遊戲` });
   });
 });
@@ -138,9 +200,11 @@ function gainExp(p, n) {
   p.exp += n;
   let up = false;
   while (p.exp >= expToNext(p.level)) { p.exp -= expToNext(p.level); p.level++; p.maxHp += 25; p.hp = p.maxHp; up = true; }
+  p.dirty = true;
   if (up) {
     broadcast({ t: 'fx', kind: 'lvl', id: p.id });
     broadcast({ t: 'sys', text: `恭喜 ${p.name} 升到 ${p.level} 等！` });
+    savePlayer(p); // 升級是重要進度，立即存檔
   }
   pushSelf(p);
 }
@@ -150,6 +214,7 @@ function doPick(p) {
     if (Math.abs(d.x - p.x) < 40 && Math.abs(d.y - p.y) < 30) {
       drops.delete(d.id);
       p.meso += d.amount;
+      p.dirty = true;
       pushSelf(p);
       send(p, { t: 'sys', text: `獲得 ${d.amount} 金幣` });
       return;
@@ -193,7 +258,7 @@ function updateContacts(now) {
       const T = MOB_TYPES[m.type];
       if (Math.abs(p.x - m.x) < T.w / 2 + 12 && p.y > m.y - T.h && p.y - 55 < m.y) {
         const dmg = Math.max(1, Math.round(T.atk * (0.85 + Math.random() * 0.3)));
-        p.hp -= dmg; p.invulnUntil = now + 1500; p.lastHurt = now;
+        p.hp -= dmg; p.invulnUntil = now + 1500; p.lastHurt = now; p.dirty = true;
         broadcast({ t: 'dmg', x: p.x, y: p.y - 70, n: dmg, kind: 'player' });
         if (p.hp <= 0) {
           p.hp = p.maxHp; p.exp = Math.floor(p.exp * 0.9);
@@ -239,4 +304,26 @@ setInterval(() => {
   });
 }, 50);
 
-server.listen(PORT, () => console.log(`伺服器已啟動：http://localhost:${PORT}`));
+// ================= 啟動與關閉 =================
+// 雲端平台重新部署或休眠前會送出 SIGTERM：先把所有線上角色存檔再關閉
+let shuttingDown = false;
+async function shutdown(sig) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`收到 ${sig}，儲存 ${players.size} 位線上玩家的資料…`);
+  broadcast({ t: 'sys', text: '伺服器維護中，你的進度已自動儲存' });
+  try {
+    await Promise.all([...players.values()].map(savePlayer));
+    await db.close();
+  } catch (e) { console.error('[關閉時存檔失敗]', e); }
+  process.exit(0);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+db.init().then(() => {
+  server.listen(PORT, () => console.log(`伺服器已啟動：http://localhost:${PORT}（資料儲存：${db.kind}）`));
+}).catch(e => {
+  console.error('資料庫初始化失敗：', e.message);
+  process.exit(1);
+});

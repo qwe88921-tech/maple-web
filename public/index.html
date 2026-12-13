@@ -8,15 +8,43 @@
   html, body { margin: 0; height: 100%; background: #1b1f2a; font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; }
   #wrap { position: relative; width: 960px; height: 540px; margin: 20px auto; box-shadow: 0 0 30px #000; }
   canvas { display: block; image-rendering: pixelated; }
-  #login { position: absolute; inset: 0; background: linear-gradient(#7ec8f5, #c9ecff); display: flex; align-items: center; justify-content: center; }
-  #login .box { background: #fff; border-radius: 14px; padding: 28px 36px; box-shadow: 0 6px 20px rgba(0,0,0,.25); text-align: center; }
-  #login h1 { margin: 0 0 16px; color: #e8781c; font-size: 30px; text-shadow: 2px 2px 0 #ffe2b8; }
-  #login input[type=text] { font-size: 18px; padding: 8px 12px; border: 2px solid #ccc; border-radius: 8px; width: 200px; }
-  #login .colors { margin: 14px 0; display: flex; gap: 8px; justify-content: center; }
-  #login .colors span { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; }
-  #login .colors span.sel { border-color: #333; }
-  #login button { font-size: 18px; padding: 10px 40px; background: #f39c32; color: #fff; border: none; border-radius: 8px; cursor: pointer; }
-  #login button:hover { background: #e0841a; }
+  .screen { position: absolute; inset: 0; background: linear-gradient(#7ec8f5, #c9ecff); display: flex; align-items: center; justify-content: center; }
+  .hidden { display: none !important; }
+  .box { background: #fff; border-radius: 14px; padding: 26px 34px; box-shadow: 0 6px 20px rgba(0,0,0,.25); text-align: center; }
+  .box h1 { margin: 0 0 14px; color: #e8781c; font-size: 30px; text-shadow: 2px 2px 0 #ffe2b8; }
+  .box h2 { margin: 0 0 12px; color: #555; font-size: 20px; }
+  .tabs { display: flex; margin-bottom: 14px; border-bottom: 2px solid #eee; }
+  .tabs button { flex: 1; background: none; border: none; font-size: 17px; padding: 8px; cursor: pointer; color: #999; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+  .tabs button.on { color: #e8781c; border-bottom-color: #f39c32; font-weight: bold; }
+  .field { display: block; font-size: 16px; padding: 8px 12px; border: 2px solid #ccc; border-radius: 8px; width: 240px; margin: 8px auto; box-sizing: border-box; }
+  .field:focus { border-color: #f39c32; outline: none; }
+  .btn { font-size: 17px; padding: 9px 34px; background: #f39c32; color: #fff; border: none; border-radius: 8px; cursor: pointer; margin-top: 8px; }
+  .btn:hover { background: #e0841a; }
+  .btn:disabled { background: #ccc; cursor: wait; }
+  .btn.gray { background: #999; } .btn.gray:hover { background: #777; }
+  .btn.red { background: #d9534f; } .btn.red:hover { background: #c0392b; }
+  .btn.small { font-size: 14px; padding: 6px 16px; }
+  .msg { min-height: 20px; color: #d9534f; font-size: 14px; margin-top: 8px; }
+  .msg.ok { color: #2e9e5b; }
+  .hint { color: #999; font-size: 12px; margin-top: 4px; }
+  .colors { margin: 12px 0; display: flex; gap: 8px; justify-content: center; }
+  .colors span { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; }
+  .colors span.sel { border-color: #333; }
+  #slots { display: flex; gap: 14px; margin: 6px 0 10px; }
+  .slot { width: 170px; height: 210px; border-radius: 12px; border: 3px solid #e3e3e3; background: #fafafa; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; transition: transform .1s; }
+  .slot:hover { transform: translateY(-3px); border-color: #f5b86a; }
+  .slot.sel { border-color: #f39c32; background: #fff6ea; }
+  .slot.empty { color: #bbb; font-size: 15px; border-style: dashed; }
+  .slot .plus { font-size: 44px; line-height: 1; }
+  .slot canvas { margin-bottom: 6px; }
+  .slot .nm { font-weight: bold; font-size: 17px; color: #333; }
+  .slot .lv { color: #e8781c; font-size: 14px; margin-top: 2px; }
+  .slot .ms { color: #888; font-size: 13px; margin-top: 2px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; color: #666; font-size: 14px; }
+  #menuBtn { position: absolute; top: 8px; right: 8px; font-size: 13px; padding: 5px 12px; background: rgba(0,0,0,.45); color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; cursor: pointer; }
+  #menuBtn:hover { background: rgba(0,0,0,.65); }
+  #gameMenu { position: absolute; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
+  #gameMenu .box { display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
   #chatlog { position: absolute; left: 8px; bottom: 62px; width: 380px; max-height: 130px; overflow: hidden; font-size: 13px; color: #fff; text-shadow: 1px 1px 2px #000; pointer-events: none; display: flex; flex-direction: column; justify-content: flex-end; }
   #chatlog .sys { color: #ffe066; }
   #chatinput { position: absolute; left: 8px; bottom: 58px; width: 360px; font-size: 14px; padding: 4px 8px; border-radius: 4px; border: 1px solid #888; display: none; }
@@ -28,16 +56,62 @@
   <canvas id="game" width="960" height="540"></canvas>
   <div id="chatlog"></div>
   <input id="chatinput" maxlength="80" placeholder="輸入訊息，Enter 送出 / Esc 取消">
-  <div id="login">
+  <button id="menuBtn" class="hidden">選單 (Esc)</button>
+  <div id="gameMenu" class="hidden">
     <div class="box">
-      <h1>🍁 楓葉冒險 Online</h1>
-      <input id="nameInput" type="text" maxlength="12" placeholder="輸入角色名稱">
-      <div class="colors" id="colors"></div>
-      <button id="startBtn">開始冒險</button>
+      <h2>遊戲選單</h2>
+      <button class="btn" id="resumeBtn">回到遊戲</button>
+      <button class="btn gray" id="toCharBtn">回到角色選擇</button>
+      <button class="btn red" id="logoutBtn2">登出帳號</button>
+      <div class="hint">進度會自動儲存</div>
     </div>
   </div>
+
+  <!-- 登入 / 註冊 -->
+  <div id="authScreen" class="screen hidden">
+    <div class="box">
+      <h1>🍁 楓葉冒險 Online</h1>
+      <div class="tabs"><button id="tabLogin" class="on">登入</button><button id="tabReg">註冊帳號</button></div>
+      <form id="authForm" autocomplete="on">
+        <input class="field" id="username" placeholder="帳號" maxlength="16" autocomplete="username">
+        <input class="field" id="password" type="password" placeholder="密碼" maxlength="64" autocomplete="current-password">
+        <input class="field hidden" id="password2" type="password" placeholder="再輸入一次密碼" maxlength="64" autocomplete="new-password">
+        <div class="hint hidden" id="regHint">帳號：4～16 個英文、數字或底線　密碼：至少 6 個字元</div>
+        <button class="btn" id="authBtn" type="submit">登入</button>
+      </form>
+      <div class="msg" id="authMsg"></div>
+    </div>
+  </div>
+
+  <!-- 角色選擇 -->
+  <div id="charScreen" class="screen hidden">
+    <div class="box">
+      <div class="topbar"><span>帳號：<b id="accName"></b></span><button class="btn gray small" id="logoutBtn">登出</button></div>
+      <h2>選擇角色</h2>
+      <div id="slots"></div>
+      <div>
+        <button class="btn" id="playBtn" disabled>進入遊戲</button>
+        <button class="btn red small" id="delBtn" disabled>刪除角色</button>
+      </div>
+      <div class="msg" id="charMsg"></div>
+    </div>
+  </div>
+
+  <!-- 建立角色 -->
+  <div id="createScreen" class="screen hidden">
+    <div class="box">
+      <h2>建立新角色</h2>
+      <input class="field" id="newName" placeholder="角色名稱（2～12 字）" maxlength="12">
+      <div class="colors" id="colors"></div>
+      <button class="btn" id="createBtn">建立</button>
+      <button class="btn gray" id="cancelCreateBtn">取消</button>
+      <div class="msg" id="createMsg"></div>
+    </div>
+  </div>
+
+  <div id="loading" class="screen hidden"><div class="box"><h2 id="loadingText">連線中…</h2><div class="hint">雲端伺服器剛喚醒時可能要等 30～60 秒</div></div></div>
 </div>
-<div class="help">← → 移動　↑ ↓ 爬繩　Space / Alt 跳躍（↓+跳 = 往下跳）　Ctrl / X 攻擊　Z 撿取　Enter 聊天</div>
+<div class="help">← → 移動　↑ ↓ 爬繩　Space / Alt 跳躍（↓+跳 = 往下跳）　Ctrl / X 攻擊　Z 撿取　Enter 聊天　Esc 選單</div>
 <script src="shared.js"></script>
 <script src="game.js"></script>
 </body>
