@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>楓葉冒險 Online（原型）</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1b1f2a; font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; }
+  #wrap { position: relative; width: 960px; height: 540px; margin: 20px auto; box-shadow: 0 0 30px #000; }
+  canvas { display: block; image-rendering: pixelated; }
+  #login { position: absolute; inset: 0; background: linear-gradient(#7ec8f5, #c9ecff); display: flex; align-items: center; justify-content: center; }
+  #login .box { background: #fff; border-radius: 14px; padding: 28px 36px; box-shadow: 0 6px 20px rgba(0,0,0,.25); text-align: center; }
+  #login h1 { margin: 0 0 16px; color: #e8781c; font-size: 30px; text-shadow: 2px 2px 0 #ffe2b8; }
+  #login input[type=text] { font-size: 18px; padding: 8px 12px; border: 2px solid #ccc; border-radius: 8px; width: 200px; }
+  #login .colors { margin: 14px 0; display: flex; gap: 8px; justify-content: center; }
+  #login .colors span { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; }
+  #login .colors span.sel { border-color: #333; }
+  #login button { font-size: 18px; padding: 10px 40px; background: #f39c32; color: #fff; border: none; border-radius: 8px; cursor: pointer; }
+  #login button:hover { background: #e0841a; }
+  #chatlog { position: absolute; left: 8px; bottom: 62px; width: 380px; max-height: 130px; overflow: hidden; font-size: 13px; color: #fff; text-shadow: 1px 1px 2px #000; pointer-events: none; display: flex; flex-direction: column; justify-content: flex-end; }
+  #chatlog .sys { color: #ffe066; }
+  #chatinput { position: absolute; left: 8px; bottom: 58px; width: 360px; font-size: 14px; padding: 4px 8px; border-radius: 4px; border: 1px solid #888; display: none; }
+  .help { width: 960px; margin: 0 auto; color: #aab; font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="540"></canvas>
+  <div id="chatlog"></div>
+  <input id="chatinput" maxlength="80" placeholder="輸入訊息，Enter 送出 / Esc 取消">
+  <div id="login">
+    <div class="box">
+      <h1>🍁 楓葉冒險 Online</h1>
+      <input id="nameInput" type="text" maxlength="12" placeholder="輸入角色名稱">
+      <div class="colors" id="colors"></div>
+      <button id="startBtn">開始冒險</button>
+    </div>
+  </div>
+</div>
+<div class="help">← → 移動　↑ ↓ 爬繩　Space / Alt 跳躍（↓+跳 = 往下跳）　Ctrl / X 攻擊　Z 撿取　Enter 聊天</div>
+<script src="shared.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

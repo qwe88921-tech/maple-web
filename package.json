@@ -1,0 +1,12 @@
+{
+  "name": "maple-web",
+  "version": "0.1.0",
+  "description": "網頁版橫向卷軸多人 MMORPG 原型",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
